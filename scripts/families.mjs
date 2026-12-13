@@ -73,7 +73,7 @@ export function buildFamilies(live, liveCats) {
       const m = p.base.match(r.match);
       if (m && r.cats.test(cn)) { hit = r; n = m[1] ?? ''; break; }
     }
-    if (!hit) { if (/B\s*E\s*I\s*N/i.test(x.name) && /^BEIN /.test(cn)) skipped.push(x.name); continue; }
+    if (!hit) { if (/^BEIN (LOCAL|4K|HD|SD|XTRA)\b/.test(cn)) skipped.push(x.name); continue; }
     const id = hit.id.replace('%', n);
     if (!fams.has(id)) {
       fams.set(id, { id, group: hit.group, name: hit.name.replace('%', n), en: hit.en.replace('%', n), n: Number(n) || 0,

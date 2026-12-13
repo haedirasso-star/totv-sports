@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { buildFamilies } from './families.mjs';
+import { buildSections, flatOrder } from './sections.mjs';
 let sharp = null;
 try { sharp = (await import('sharp')).default; } catch { /* بدونها: لا نسخ للصور */ }
 
@@ -248,6 +249,11 @@ writeJson(`${DATA}/tmdb_cache.json`, cache);
   writeJson(`${DIR}/live_families.json`, { updated: Math.floor(Date.now() / 1000), ...fam });
   log(`عائلات القنوات: ${fam.stats.families} عائلة تضم ${fam.stats.streams} قناة${fam.stats.skipped ? ` · لم تُصنَّف ${fam.stats.skipped}` : ''}`);
 }
+// ★ v3.7 ترتيب الأقسام: مجموعات + أسماء عربية نظيفة (TOTV Live أولاً) — cats.json القديم كما هو
+const sections = buildSections(cats, { live: countBy(liveOut), movie: countBy(vodOut), series: countBy(serOut) });
+writeJson(`${DIR}/cats_sorted.json`, { updated: Math.floor(Date.now() / 1000), ...sections });
+log(`ترتيب الأقسام: ${sections.stats.live}+${sections.stats.movie}+${sections.stats.series}`
+  + ` · بلا مجموعة ${sections.stats.unsorted.live}+${sections.stats.unsorted.movie}+${sections.stats.unsorted.series}`);
 
 // ★ بوابة TOTV للآيفون (Xtream API): نفس الفهرس بصيغة player_api جاهزة — العقل المدبر يمررها كما هي
 {
@@ -255,8 +261,14 @@ writeJson(`${DATA}/tmdb_cache.json`, cache);
   fs.rmSync(XT, { recursive: true, force: true });
   const base = CDN || 'https://cdn.totv.app';
   const abs = (u) => { u = String(u || ''); return !u ? '' : /^https?:\/\//.test(u) ? u : `${base}/${u.replace(/^\/+/, '')}`; };
+  // ★ v3.7: أقسام البوابة بالترتيب الجديد وبالأسماء النظيفة (الأرقام كما هي؛ المخفي في الآخر باسمه الأصلي)
+  const sorted = (t) => {
+    const o = flatOrder(sections[t]);
+    const have = new Set(o.map((c) => c.category_id));
+    return [...o, ...cats[t].filter((c) => !have.has(String(c.category_id)))];
+  };
   const names = (list) => new Map(list.map((c) => [String(c.category_id), String(c.category_name || '')]));
-  const ln = names(cats.live), vn = names(cats.movie), sn = names(cats.series);
+  const ln = names(sorted('live')), vn = names(sorted('movie')), sn = names(sorted('series'));
   const xtCats = (list) => list.map((c) => ({ category_id: String(c.category_id), category_name: String(c.category_name || ''), parent_id: 0 }));
   const xl = liveOut.map((x, i) => ({ num: i + 1, name: x.name, stream_type: 'live', stream_id: x.stream_id, stream_icon: abs(x.stream_icon),
     epg_channel_id: x.epg_channel_id || null, added: '0', category_id: String(x.category_id || ''), category_name: ln.get(String(x.category_id)) || '',
@@ -267,9 +279,9 @@ writeJson(`${DATA}/tmdb_cache.json`, cache);
   const xs = serOut.map((x, i) => ({ num: i + 1, name: x.name, series_id: x.series_id, cover: abs(x.cover), plot: '', cast: '', director: '',
     genre: x.genre || '', releaseDate: x.releaseDate || '', last_modified: String(x.last_modified || '0'), rating: x.rating || '',
     rating_5based: x.rating_5based || 0, backdrop_path: [], youtube_trailer: '', episode_run_time: '', category_id: String(x.category_id || '') }));
-  writeJson(`${XT}/cats_live.json`, xtCats(cats.live));
-  writeJson(`${XT}/cats_vod.json`, xtCats(cats.movie));
-  writeJson(`${XT}/cats_series.json`, xtCats(cats.series));
+  writeJson(`${XT}/cats_live.json`, xtCats(sorted('live')));
+  writeJson(`${XT}/cats_vod.json`, xtCats(sorted('movie')));
+  writeJson(`${XT}/cats_series.json`, xtCats(sorted('series')));
   writeJson(`${XT}/live.json`, xl);
   writeJson(`${XT}/vod.json`, xv);
   writeJson(`${XT}/series.json`, xs);
@@ -282,7 +294,7 @@ writeJson(`${DATA}/tmdb_cache.json`, cache);
   log(`بوابة الآيفون: أقسام ${byCat(xl, 'live')}+${byCat(xv, 'vod')}+${byCat(xs, 'series')}`);
 }
 const ver = {};
-for (const f of ['movies', 'series', 'live', 'cats', 'art', 'home', 'live_families']) {
+for (const f of ['movies', 'series', 'live', 'cats', 'art', 'home', 'live_families', 'cats_sorted']) {
   ver[f] = crypto.createHash('sha1').update(fs.readFileSync(`${DIR}/${f}.json`)).digest('hex').slice(0, 10);
 }
 const index = { updated: Math.floor(Date.now() / 1000), live: liveOut.length, movies: vodOut.length, series: serOut.length,

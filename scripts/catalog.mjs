@@ -17,6 +17,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { buildFamilies } from './families.mjs';
 let sharp = null;
 try { sharp = (await import('sharp')).default; } catch { /* بدونها: لا نسخ للصور */ }
 
@@ -241,6 +242,13 @@ writeJson(`${DIR}/cats.json`, cats);
 writeJson(`${DIR}/home.json`, home);
 writeJson(`${DATA}/tmdb_cache.json`, cache);
 
+// ★ v3.7 عائلات القنوات (بين سبورت أولاً): ملف جديد — live.json القديم يبقى كما هو للنسخ القديمة
+{
+  const fam = buildFamilies(liveOut, cats.live);
+  writeJson(`${DIR}/live_families.json`, { updated: Math.floor(Date.now() / 1000), ...fam });
+  log(`عائلات القنوات: ${fam.stats.families} عائلة تضم ${fam.stats.streams} قناة${fam.stats.skipped ? ` · لم تُصنَّف ${fam.stats.skipped}` : ''}`);
+}
+
 // ★ بوابة TOTV للآيفون (Xtream API): نفس الفهرس بصيغة player_api جاهزة — العقل المدبر يمررها كما هي
 {
   const XT = `${DIR}/xt`;
@@ -274,7 +282,7 @@ writeJson(`${DATA}/tmdb_cache.json`, cache);
   log(`بوابة الآيفون: أقسام ${byCat(xl, 'live')}+${byCat(xv, 'vod')}+${byCat(xs, 'series')}`);
 }
 const ver = {};
-for (const f of ['movies', 'series', 'live', 'cats', 'art', 'home']) {
+for (const f of ['movies', 'series', 'live', 'cats', 'art', 'home', 'live_families']) {
   ver[f] = crypto.createHash('sha1').update(fs.readFileSync(`${DIR}/${f}.json`)).digest('hex').slice(0, 10);
 }
 const index = { updated: Math.floor(Date.now() / 1000), live: liveOut.length, movies: vodOut.length, series: serOut.length,

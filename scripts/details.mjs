@@ -15,7 +15,7 @@ const DATA = process.env.DATA_DIR || 'data';
 const OUT = process.env.OUT_DIR || 'out';
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const ESPN2 = 'https://site.api.espn.com/apis/v2/sports/soccer';
-const MAX = Number(process.env.DETAILS_MAX || 80);            // حد الطلبات في التشغيل الواحد
+const MAX = Number(process.env.DETAILS_MAX || 120);            // حد الطلبات في التشغيل الواحد
 
 const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return d; } };
 const write = (rel, obj) => {
@@ -31,6 +31,7 @@ const cfg = readJson('config.json', {});
 const feed = readJson(`${DATA}/matches.json`, null);
 if (!feed?.matches) { log('لا مباريات — تخطٍّ'); process.exit(0); }
 const st = readJson(`${DATA}/details_state.json`, { m: {}, s: {} });
+st.p ||= {};
 const DICT = { ...readJson('names/ar.json', {}), ...readJson(`${DATA}/names/ar.json`, {}) };
 const teamsAr = readJson(`${DATA}/state.json`, {})?.teamsAr || {};
 const ar = (n) => DICT[n] || (/[؀-ۿ]/.test(teamsAr[n] || '') ? teamsAr[n] : '') || '';
@@ -92,22 +93,24 @@ function convSummary(m, s, homeId) {
     return { min: e.clock?.displayValue || '', t, s: e.team?.id ? sideOf(e.team.id) : '', p: ps[0] || '', p2: ps[1] || undefined };
   }).filter(Boolean);
 
-  // التشكيلات
+  // التشكيلات (الرسمية)
   const lu = {};
   for (const r of s?.rosters || []) {
     const side = r.homeAway === 'home' ? 'h' : r.homeAway === 'away' ? 'a' : sideOf(r.team?.id);
-    const pl = (r.roster || []).map((p) => ({
-      no: p.jersey || '', n: p.athlete?.displayName || '', pos: p.position?.abbreviation || '',
-      at: num(p.formationPlace) || undefined, in: p.subbedIn || undefined, out: p.subbedOut || undefined,
-    }));
-    if (!pl.length) continue;
-    lu[side] = {
-      f: r.formation || '',
-      xi: pl.filter((_, i) => (r.roster[i].starter)),
-      subs: pl.filter((_, i) => !(r.roster[i].starter)),
-    };
+    const x = rosterOf(r);
+    if (x) lu[side] = x;
   }
   if (lu.h || lu.a) out.lu = lu;
+
+  // الغيابات (إن وجدت)
+  const inj = {};
+  for (const t of s?.injuries || []) {
+    const side = sideOf(t.team?.id);
+    const l = (t.injuries || []).map((i) => ({ n: i.athlete?.displayName || '', pid: Number(i.athlete?.id) || undefined,
+      st: i.status || i.type?.description || '', d: i.details?.type || i.type?.description || '' })).filter((x) => x.n);
+    if (l.length) inj[side] = l;
+  }
+  if (inj.h || inj.a) out.inj = inj;
 
   // الإحصائيات (الاستحواذ، التسديدات …)
   const LABEL = { possessionPct: 'الاستحواذ', totalShots: 'التسديدات', shotsOnTarget: 'على المرمى', wonCorners: 'الركنيات',
@@ -140,6 +143,35 @@ function convSummary(m, s, homeId) {
   }
   if (form.h || form.a) out.form = form;
   return out;
+}
+
+function rosterOf(r) {
+  const pl = (r?.roster || []).map((p) => ({
+    no: p.jersey || '', n: p.athlete?.displayName || '', sn: p.athlete?.shortName || undefined,
+    pid: Number(p.athlete?.id) || undefined, flag: p.athlete?.flag?.href || undefined,
+    pos: p.position?.abbreviation || '', at: num(p.formationPlace) || undefined,
+    in: p.subbedIn || undefined, out: p.subbedOut || undefined, st: !!p.starter,
+  }));
+  if (!pl.some((p) => p.st)) return null;
+  return { f: r.formation || '', xi: pl.filter((p) => p.st).map(({ st, ...p }) => p), subs: pl.filter((p) => !p.st).map(({ st, ...p }) => p) };
+}
+
+// ── التشكيلة المتوقعة: تشكيلة آخر مباراة لكل فريق (من الفورمة) ────────────
+async function predicted(s, slug) {
+  const res = {};
+  for (const t of s?.boxscore?.form || []) {
+    const tid = String(t.team?.id || '');
+    const last = (t.events || [])[0];
+    if (!tid || !last?.id) continue;
+    const c = st.p[tid];
+    if (c?.ev === String(last.id) && c.lu) { res[tid] = c.lu; continue; }
+    let j = await getJ(`${ESPN}/${slug}/summary?event=${last.id}`);
+    if (!j?.rosters?.length) j = await getJ(`${ESPN}/all/summary?event=${last.id}`);
+    const r = (j?.rosters || []).find((x) => String(x.team?.id) === tid);
+    const lu = rosterOf(r);
+    if (lu) { st.p[tid] = { ev: String(last.id), at: NOW, lu }; res[tid] = lu; }
+  }
+  return res;
 }
 
 // ── جداول الترتيب ────────────────────────────────────────────────────
@@ -192,7 +224,13 @@ for (const m of queue) {
   if (!s) continue;
   try {
     const homeId = m.h.id - 10000000;
-    write(`m/${m.id}.json`, convSummary(m, s, homeId));
+    const out = convSummary(m, s, homeId);
+    if (!out.lu && !DONE.has(m.st)) {                      // قبل نشر الرسمية ⇐ المتوقعة
+      const pr = await predicted(s, slugOf.get(m.lg));
+      const h = pr[String(homeId)], a = pr[String(m.a.id - 10000000)];
+      if (h || a) out.lu = { pred: true, ...(h ? { h } : {}), ...(a ? { a } : {}) };
+    }
+    write(`m/${m.id}.json`, out);
     st.m[m.id] = { at: NOW, final: DONE.has(m.st) || undefined };
     okM++;
   } catch (e) { log('خطأ', m.id, e.message); }
@@ -212,6 +250,7 @@ for (const [lg, slug] of slugOf) {
 }
 
 // تنظيف: مباريات أقدم من 4 أيام
+for (const id of Object.keys(st.p)) if (NOW - st.p[id].at > 14 * 864e5) delete st.p[id];
 for (const id of Object.keys(st.m)) if (NOW - st.m[id].at > 4 * 864e5) { delete st.m[id]; fs.rmSync(`${DATA}/m/${id}.json`, { force: true }); }
 fs.mkdirSync(DATA, { recursive: true });
 fs.writeFileSync(`${DATA}/details_state.json`, JSON.stringify(st));

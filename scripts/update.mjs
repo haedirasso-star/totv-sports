@@ -33,6 +33,8 @@ const nowS  = Math.floor(NOW / 1000);
 const log   = (...a) => console.log('[feed]', ...a);
 
 const LEAGUES = new Map(cfg.leagues.map(l => [l.id, l]));
+// ★ v3.8: cfg.provider = 'espn' ⇐ ESPN المجاني هو المصدر الأساسي (API-Football المجاني لا يغطي الموسم الحالي)
+const ESPN_FIRST = cfg.provider === 'espn';
 const TZ      = cfg.timezone || 'Asia/Baghdad';
 const OFF     = new Set(['PST', 'CANC', 'ABD', 'AWD', 'WO', 'SUSP']);
 const BIG     = new Set((cfg.bigTeams || []).map(s => s.toLowerCase()));
@@ -80,6 +82,7 @@ const left = () => (state.remaining ?? (cfg.dailyBudget - state.used)) - cfg.saf
 
 // ── API-Football (كل طلب يُحسب من الـ 100) ──────────────────────
 async function api(q) {
+  if (ESPN_FIRST) return { res: null, errs: null };   // ★ v3.8: المصدر ESPN ⇐ لا طلبات API-Football
   if (left() < 1) { log('⛔ الرصيد اليومي محجوز — لا طلبات'); return { res: null, errs: null }; }
   let j;
   if (MOCK) {
@@ -176,7 +179,7 @@ if (state.freePlan) log(`ℹ️ خطة مجانية: الأيام المطلوب
 //  أرقام فرق ESPN تُزاح بـ 10,000,000 حتى لا تختلط شعاراتها بشعارات API-Football.
 const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
 const espnSlug = new Map(cfg.leagues.filter(l => l.espn).map(l => [l.id, l.espn]));
-const apiDead = !KEY || /suspend|account|token|key|plan/i.test(state.lastError || '');
+const apiDead = ESPN_FIRST || !KEY || /suspend|account|token|key|plan/i.test(state.lastError || '');
 const apiFresh = [TODAY, TOMORROW].every(d => state.sched[d] && NOW - state.sched[d] < 26 * 3600e3) && !state.espnMode;
 if (espnSlug.size && !MOCK && (apiDead || !apiFresh)) {
   if (!state.espnMode) log('🔁 API-Football لا يعمل — التحويل إلى ESPN المجاني');
@@ -227,7 +230,7 @@ if (espnSlug.size && !MOCK && (apiDead || !apiFresh)) {
   if (week && okDays.size) state.espnWeekAt = NOW;
   log(`📅 ESPN: ${got} مباراة في ${okDays.size} يوم`);
   // نعيد اختبار API-Football كل 6 ساعات (لو حُلّت مشكلة الحساب)
-  if (!state.apiRetryAt || NOW - state.apiRetryAt > 6 * 3600e3) { state.apiRetryAt = NOW; state.lastError = ''; state.espnMode = false; delete state.sched[TODAY]; delete state.sched[TOMORROW]; state.freePlan = false; state.rangeBad = false; }
+  if (!ESPN_FIRST && (!state.apiRetryAt || NOW - state.apiRetryAt > 6 * 3600e3)) { state.apiRetryAt = NOW; state.lastError = ''; state.espnMode = false; delete state.sched[TODAY]; delete state.sched[TOMORROW]; state.freePlan = false; state.rangeBad = false; }
 }
 
 // نتائج الأمس (للتوقعات): طلب واحد فقط في اليوم، وفقط إن بقيت مباراة بلا نتيجة نهائية

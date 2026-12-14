@@ -69,6 +69,28 @@ jobs:
           FEED_URL:            ${{ vars.FEED_URL }}
           TEST_NOTIFY:         ${{ inputs.test_notify }}
 
+      # ★ v3.8: تفاصيل المباريات (أحداث/تشكيلات/إحصائيات/مواجهات) + جداول الترتيب — ESPN المجاني
+      - id: details
+        run: node scripts/details.mjs || true
+
+      - name: R2 details
+        if: steps.details.outputs.details != '0' && steps.details.outputs.details != ''
+        env:
+          R2_ACCOUNT_ID:        ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID:     ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET:            ${{ secrets.R2_BUCKET }}
+        run: |
+          if [ -z "$R2_BUCKET" ] || [ -z "$R2_ACCESS_KEY_ID" ]; then echo "R2 غير مضبوط — تخطٍّ"; exit 0; fi
+          export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" AWS_DEFAULT_REGION=auto
+          export AWS_REQUEST_CHECKSUM_CALCULATION=when_required AWS_RESPONSE_CHECKSUM_VALIDATION=when_required
+          EP="https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com"
+          for d in m standings; do
+            [ -d "out/$d" ] && aws s3 sync "out/$d" "s3://$R2_BUCKET/$d" --endpoint-url "$EP" --only-show-errors \
+              --content-type "application/json; charset=utf-8" --cache-control "public, max-age=60"
+          done
+          echo "✓ التفاصيل على R2"
+
       # ★ v3.6: نسخة على Cloudflare R2 (بلا رسوم استهلاك) — تُفعَّل بإضافة أسرار R2_*
       #   الصور الجديدة فقط · المباريات كل مرة · الفهرس فقط حين يتجدد ⇐ عمليات قليلة جداً
       - name: R2 sync

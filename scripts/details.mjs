@@ -1,0 +1,219 @@
+// ════════════════════════════════════════════════════════════════════
+//  TOTV+ تفاصيل المباريات والترتيب — ESPN المجاني (بلا مفتاح)
+//
+//  يعمل بعد update.mjs. يقرأ data/matches.json ويكتب:
+//   • m/<id>.json        لكل مباراة قريبة: الأحداث، التشكيلات، الإحصائيات، المواجهات، الملعب
+//   • standings/<lg>.json جدول ترتيب كل دوري (كل 3 ساعات)
+//  في data/ (يبقى بين التشغيلات) وفي out/ (يُرفع إلى R2 بكاش قصير).
+//
+//  الاستهلاك: المباشرة كل تشغيل · القادمة خلال 48 ساعة كل 6 ساعات · المنتهية مرة واحدة بعد النهاية.
+//  ESPN مصدر غير رسمي ⇐ كل حقل اختياري؛ أي خطأ في مباراة لا يوقف الباقي.
+// ════════════════════════════════════════════════════════════════════
+import fs from 'node:fs';
+
+const DATA = process.env.DATA_DIR || 'data';
+const OUT = process.env.OUT_DIR || 'out';
+const ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer';
+const ESPN2 = 'https://site.api.espn.com/apis/v2/sports/soccer';
+const MAX = Number(process.env.DETAILS_MAX || 80);            // حد الطلبات في التشغيل الواحد
+
+const readJson = (p, d) => { try { return JSON.parse(fs.readFileSync(p, 'utf8')); } catch { return d; } };
+const write = (rel, obj) => {
+  for (const root of [DATA, OUT]) {
+    const p = `${root}/${rel}`;
+    fs.mkdirSync(p.slice(0, p.lastIndexOf('/')), { recursive: true });
+    fs.writeFileSync(p, JSON.stringify(obj));
+  }
+};
+const log = (...a) => console.log('[details]', ...a);
+
+const cfg = readJson('config.json', {});
+const feed = readJson(`${DATA}/matches.json`, null);
+if (!feed?.matches) { log('لا مباريات — تخطٍّ'); process.exit(0); }
+const st = readJson(`${DATA}/details_state.json`, { m: {}, s: {} });
+const DICT = { ...readJson('names/ar.json', {}), ...readJson(`${DATA}/names/ar.json`, {}) };
+const teamsAr = readJson(`${DATA}/state.json`, {})?.teamsAr || {};
+const ar = (n) => DICT[n] || (/[؀-ۿ]/.test(teamsAr[n] || '') ? teamsAr[n] : '') || '';
+const slugOf = new Map((cfg.leagues || []).filter((l) => l.espn).map((l) => [l.id, l.espn]));
+const NOW = Date.now();
+let used = 0;
+
+async function getJ(u) {
+  if (used >= MAX) return null;
+  used++;
+  try {
+    const r = await fetch(u, { headers: { 'User-Agent': 'Mozilla/5.0', accept: 'application/json' } });
+    return r.ok ? await r.json() : null;
+  } catch { return null; }
+}
+
+const logo = (espnTeamId) => {
+  const f = `logos/t${10000000 + Number(espnTeamId)}.png`;
+  return fs.existsSync(`${DATA}/${f}`) ? f : '';
+};
+const num = (v) => { const n = Number(typeof v === 'object' ? v?.value : v); return Number.isFinite(n) ? n : null; };
+
+// ── أحداث المباراة ──────────────────────────────────────────────────
+function evType(e) {
+  const t = `${e?.type?.type || ''} ${e?.type?.text || ''}`.toLowerCase();
+  if (/own.?goal/.test(t)) return 'og';
+  if (/penalty.*(miss|saved)/.test(t)) return 'pm';
+  if (/goal|penalty.*scored/.test(t)) return 'goal';
+  if (/red|second yellow/.test(t)) return 'red';
+  if (/yellow/.test(t)) return 'yellow';
+  if (/substitution/.test(t)) return 'sub';
+  if (/var/.test(t)) return 'var';
+  if (/kickoff|halftime|half-time|end|start/.test(t)) return 'phase';
+  return '';
+}
+
+function convSummary(m, s, homeId) {
+  const comp = s?.header?.competitions?.[0] || {};
+  const status = comp.status || {};
+  const sideOf = (teamId) => (String(teamId) === String(homeId) ? 'h' : 'a');
+  const out = {
+    id: m.id, lg: m.lg, upd: Math.floor(NOW / 1000),
+    st: status.type?.state || '', detail: status.type?.shortDetail || status.type?.detail || '',
+    clock: status.displayClock || '',
+    score: (() => {
+      const H = comp.competitors?.find((c) => c.homeAway === 'home'), A = comp.competitors?.find((c) => c.homeAway === 'away');
+      return [num(H?.score), num(A?.score)];
+    })(),
+    venue: { n: s?.gameInfo?.venue?.fullName || m.venue || '', city: [s?.gameInfo?.venue?.address?.city, s?.gameInfo?.venue?.address?.country].filter(Boolean).join(' - ') },
+    att: num(s?.gameInfo?.attendance) || undefined,
+    ref: (s?.gameInfo?.officials || []).map((o) => o?.fullName || o?.displayName).filter(Boolean)[0] || undefined,
+  };
+
+  // الأحداث
+  out.ev = (s?.keyEvents || []).map((e) => {
+    const t = evType(e);
+    if (!t || t === 'phase') return null;
+    const ps = (e.participants || []).map((p) => p?.athlete?.displayName).filter(Boolean);
+    return { min: e.clock?.displayValue || '', t, s: e.team?.id ? sideOf(e.team.id) : '', p: ps[0] || '', p2: ps[1] || undefined };
+  }).filter(Boolean);
+
+  // التشكيلات
+  const lu = {};
+  for (const r of s?.rosters || []) {
+    const side = r.homeAway === 'home' ? 'h' : r.homeAway === 'away' ? 'a' : sideOf(r.team?.id);
+    const pl = (r.roster || []).map((p) => ({
+      no: p.jersey || '', n: p.athlete?.displayName || '', pos: p.position?.abbreviation || '',
+      at: num(p.formationPlace) || undefined, in: p.subbedIn || undefined, out: p.subbedOut || undefined,
+    }));
+    if (!pl.length) continue;
+    lu[side] = {
+      f: r.formation || '',
+      xi: pl.filter((_, i) => (r.roster[i].starter)),
+      subs: pl.filter((_, i) => !(r.roster[i].starter)),
+    };
+  }
+  if (lu.h || lu.a) out.lu = lu;
+
+  // الإحصائيات (الاستحواذ، التسديدات …)
+  const LABEL = { possessionPct: 'الاستحواذ', totalShots: 'التسديدات', shotsOnTarget: 'على المرمى', wonCorners: 'الركنيات',
+    foulsCommitted: 'الأخطاء', offsides: 'التسلل', yellowCards: 'بطاقات صفراء', redCards: 'بطاقات حمراء', saves: 'التصديات',
+    accuratePasses: 'تمريرات صحيحة', totalPasses: 'التمريرات' };
+  const teams = s?.boxscore?.teams || [];
+  const tH = teams.find((t) => String(t.team?.id) === String(homeId)) || teams[0];
+  const tA = teams.find((t) => t !== tH);
+  if (tH && tA) {
+    const val = (t, k) => t.statistics?.find((x) => x.name === k)?.displayValue;
+    out.stats = Object.entries(LABEL).map(([k, l]) => [l, val(tH, k), val(tA, k)]).filter(([, a, b]) => a != null && b != null);
+  }
+
+  // المواجهات السابقة
+  const h2h = [];
+  for (const g of s?.headToHeadGames || []) {
+    for (const e of g.events || []) {
+      if (h2h.some((x) => x.id === e.id)) continue;
+      h2h.push({ id: e.id, ts: Math.floor(Date.parse(e.gameDate) / 1000) || 0, comp: e.leagueName || e.leagueAbbreviation || '',
+        hId: e.homeTeamId, aId: e.awayTeamId, gh: num(e.homeTeamScore), ga: num(e.awayTeamScore) });
+    }
+  }
+  if (h2h.length) out.h2h = h2h.sort((a, b) => b.ts - a.ts).slice(0, 10);
+
+  // آخر النتائج (الفورمة)
+  const form = {};
+  for (const t of s?.boxscore?.form || []) {
+    const side = sideOf(t.team?.id);
+    form[side] = (t.events || []).slice(0, 5).map((e) => ({ r: e.gameResult || '', vs: e.opponent?.displayName || '', s: e.score || '', ts: Math.floor(Date.parse(e.gameDate) / 1000) || 0 }));
+  }
+  if (form.h || form.a) out.form = form;
+  return out;
+}
+
+// ── جداول الترتيب ────────────────────────────────────────────────────
+function convStandings(lg, j) {
+  const groups = [];
+  const walk = (node) => {
+    if (node?.standings?.entries?.length) groups.push({ name: node.name || node.abbreviation || '', entries: node.standings.entries });
+    for (const c of node?.children || []) walk(c);
+  };
+  walk(j);
+  if (!groups.length) return null;
+  return {
+    lg, upd: Math.floor(NOW / 1000),
+    groups: groups.map((g) => ({
+      name: g.name,
+      rows: g.entries.map((e) => {
+        const S = Object.fromEntries((e.stats || []).map((x) => [x.name, num(x.value)]));
+        const n = e.team?.displayName || e.team?.name || '';
+        return { r: S.rank ?? null, id: Number(e.team?.id) || 0, n, ar: ar(n) || undefined, logo: logo(e.team?.id) || e.team?.logos?.[0]?.href || '',
+          p: S.gamesPlayed, w: S.wins, d: S.ties, l: S.losses, gf: S.pointsFor, ga: S.pointsAgainst, gd: S.pointDifferential, pts: S.points,
+          z: e.note?.color || undefined, zd: e.note?.description || undefined };
+      }).sort((a, b) => (a.r ?? 99) - (b.r ?? 99)),
+    })),
+  };
+}
+
+// ── التشغيل ───────────────────────────────────────────────────────
+const nowS = Math.floor(NOW / 1000);
+const LIVE = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'INT']);
+const DONE = new Set(['FT', 'AET', 'PEN']);
+const pick = feed.matches.filter((m) => slugOf.has(m.lg)
+  && m.ts > nowS - 36 * 3600 && m.ts < nowS + 48 * 3600 && !['PST', 'CANC', 'ABD'].includes(m.st));
+// الأولوية: المباشرة ⇐ التي انتهت ولم تُحدَّث بعد النهاية ⇐ القادمة
+const due = (m) => {
+  const s = st.m[m.id];
+  if (LIVE.has(m.st)) return 0;
+  if (DONE.has(m.st)) return s?.final ? 99 : 1;
+  if (!s || NOW - s.at > 6 * 3600e3) return 2;
+  if (m.ts - nowS < 3600 && NOW - s.at > 20 * 60e3) return 2;      // قبل الانطلاق بساعة: التشكيلة الرسمية
+  return 99;
+};
+const queue = pick.map((m) => [due(m), m]).filter(([d]) => d < 99).sort((a, b) => a[0] - b[0] || a[1].ts - b[1].ts).map(([, m]) => m);
+
+let okM = 0;
+for (const m of queue) {
+  if (used >= MAX) break;
+  const espnId = m.src === 'espn' ? m.id : null;
+  if (!espnId) continue;                         // مباريات API-Football ليس لها رقم ESPN
+  const s = await getJ(`${ESPN}/${slugOf.get(m.lg)}/summary?event=${espnId}`);
+  if (!s) continue;
+  try {
+    const homeId = m.h.id - 10000000;
+    write(`m/${m.id}.json`, convSummary(m, s, homeId));
+    st.m[m.id] = { at: NOW, final: DONE.has(m.st) || undefined };
+    okM++;
+  } catch (e) { log('خطأ', m.id, e.message); }
+}
+
+// الترتيب: الدوريات التي لها مباريات في النافذة + كل الدوريات مرة كل 12 ساعة
+let okS = 0;
+const lgs = [...new Set(pick.map((m) => m.lg))];
+for (const [lg, slug] of slugOf) {
+  const age = NOW - (st.s[lg] || 0);
+  if (!(lgs.includes(lg) ? age > 3 * 3600e3 : age > 12 * 3600e3)) continue;
+  if (used >= MAX) break;
+  const j = await getJ(`${ESPN2}/${slug}/standings`);
+  const t = j && convStandings(lg, j);
+  if (t) { write(`standings/${lg}.json`, t); st.s[lg] = NOW; okS++; }
+  else st.s[lg] = NOW - 9 * 3600e3;               // كأس بلا ترتيب ⇐ نعيد بعد 3 ساعات لا كل تشغيل
+}
+
+// تنظيف: مباريات أقدم من 4 أيام
+for (const id of Object.keys(st.m)) if (NOW - st.m[id].at > 4 * 864e5) { delete st.m[id]; fs.rmSync(`${DATA}/m/${id}.json`, { force: true }); }
+fs.mkdirSync(DATA, { recursive: true });
+fs.writeFileSync(`${DATA}/details_state.json`, JSON.stringify(st));
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `details=${okM + okS}\n`);
+log(`مباريات ${okM}/${queue.length} · ترتيب ${okS} · طلبات ${used}`);

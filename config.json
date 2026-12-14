@@ -1,4 +1,5 @@
 {
+  "provider": "espn",
   "_readme": "إعدادات خلاصة المباريات — عدّلها من GitHub مباشرة. لا تضع أي مفتاح سري هنا.",
   "timezone": "Asia/Baghdad",
   "dailyBudget": 100,

@@ -14,6 +14,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { broadcasts, loadLive } from './broadcast.mjs';
 
 let sharp = null;
 try { sharp = (await import('sharp')).default; } catch { /* اختياري: بدونها لا ألوان ولا صور إشعار */ }
@@ -578,6 +579,25 @@ for (const [id, t] of Object.entries(state.notified)) if (NOW - t > 3 * 864e5) d
 // ── 8) الكتابة والنشر ─────────────────────────────────────────────
 const logo = f => fs.existsSync(`${DATA}/logos/${f}`) ? `logos/${f}` : '';
 const matches = [...byId.values()].sort((a, b) => a.ts - b.ts);
+
+// ── ★ v4.0: القناة الناقلة الحقيقية (يلا كورة) ⇐ قنوات سيرفرنا ورقمها في الفهرسة ──
+let BC = new Map();
+try {
+  let live = loadLive(DATA);
+  if (!live) { try { live = await (await fetch(`${process.env.CDN_BASE || 'https://cdn.totv.app'}/catalog/live.json`)).json(); } catch {} }
+  const ykCache = readJson(`${DATA}/yk_cache.json`, {});
+  const near = matches.filter((m) => m.ts > nowS - 3 * 3600 && m.ts < nowS + 3 * 86400);
+  BC = await broadcasts(near.map((m) => ({ id: m.id, lg: m.lg, ts: m.ts,
+    h: { n: m.h.n, ar: arName(m.h.n) }, a: { n: m.a.n, ar: arName(m.a.n) } })),
+    { live, now: NOW, state: ykCache, log });
+  writeJson(`${DATA}/yk_cache.json`, ykCache);
+  // آخر قناة مؤكدة تبقى للمباراة حتى لو غابت من يلا كورة لاحقاً
+  state.bc ??= {};
+  for (const [id, v] of BC) state.bc[id] = v;
+  for (const m of matches) if (!BC.has(m.id) && state.bc[m.id]) BC.set(m.id, state.bc[m.id]);
+  const keep = new Set(matches.map((m) => String(m.id)));
+  for (const id of Object.keys(state.bc)) if (!keep.has(String(id))) delete state.bc[id];
+} catch (e) { log('[bc]', e.message); }
 const leaguesOut = Object.fromEntries(cfg.leagues.map(l => [l.id,
   { ar: l.ar, order: l.order, color: l.color || '', logo: logo(`l${l.id}.png`) }]));
 const feed = {
@@ -592,7 +612,8 @@ const feed = {
     poster: fs.existsSync(`${DATA}/posters/m${m.id}.png`) ? `posters/m${m.id}.png` : '',
     h: { id: m.h.id, n: m.h.n, ar: arName(m.h.n), logo: logo(`t${m.h.id}.png`), c: colorOf(m.h.id) || '' },
     a: { id: m.a.id, n: m.a.n, ar: arName(m.a.n), logo: logo(`t${m.a.id}.png`), c: colorOf(m.a.id) || '' },
-    ch: cfg.overrides?.[m.id] ? [cfg.overrides[m.id]] : [],
+    ch: cfg.overrides?.[m.id] ? [cfg.overrides[m.id]] : (BC.get(m.id)?.ch || []),
+    ...(BC.get(m.id) ? { bc: BC.get(m.id).bc, sid: BC.get(m.id).sid } : {}),
   })),
 };
 

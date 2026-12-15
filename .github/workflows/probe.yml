@@ -8,10 +8,15 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          curl -s -L -A "Mozilla/5.0" -o k1.html -w "k1 %{http_code} %{size_download} %{url_effective}\n" "https://www.kooora.com/%D9%83%D8%B1%D8%A9-%D9%82%D8%AF%D9%85/%D9%85%D8%A8%D8%A7%D8%B1%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D9%8A%D9%88%D9%85" > r.txt
-          curl -s -L -A "Mozilla/5.0" -o k2.html -w "k2 %{http_code} %{size_download} %{url_effective}\n" "https://www.kooora.com/tv-guide-and-streaming" >> r.txt
-          curl -s -L -A "Mozilla/5.0" -o k3.html -w "k3 %{http_code} %{size_download} %{url_effective}\n" "https://www.kooora.com/%D9%83%D8%B1%D8%A9-%D9%82%D8%AF%D9%85/%D9%86%D8%AA%D8%A7%D8%A6%D8%AC-%D9%85%D8%A8%D8%A7%D8%B4%D8%B1%D8%A9" >> r.txt
-          for f in k1 k2 k3; do grep -o "__NEXT_DATA__" $f.html | head -1 >> r.txt; grep -oiE "(shahid|شاهد|beIN SPORTS[^<\"]{0,6}|ثمانية ?[0-9])" $f.html | sort | uniq -c | head -15 >> r.txt; echo "== $f" >> r.txt; done
+          sleep 30
+          curl -s -o p.html -w "panel %{http_code} %{size_download}\n" https://panel.totv.app/ > r.txt
+          grep -o "<title>[^<]*" p.html >> r.txt
+          curl -s https://panel.totv.app/health >> r.txt; echo >> r.txt
+          curl -s -X POST -H "Content-Type: application/json" -H "Referer: https://panel.totv.app/" -H "Origin: https://panel.totv.app" \
+            "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyCk0dSmHGQ248b-OQi44Rm2zWrfbpLBkpU" \
+            -d '{"email":"nobody-test@totv.app","password":"wrongpass1","returnSecureToken":true}' | head -c 400 >> r.txt; echo >> r.txt
+          curl -s -X POST -H "Content-Type: application/json" -H "apikey: sb_publishable_-lEvqrjoQgkXJdN4lZExxw_1cycMoEj" -H "Origin: https://panel.totv.app" \
+            https://hlmaksidfqdarwunedqj.supabase.co/functions/v1/push -d '{"action":"agent_panel_me","idToken":"x"}' -w " %{http_code}" | head -c 300 >> r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

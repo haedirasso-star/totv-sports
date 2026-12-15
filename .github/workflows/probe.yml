@@ -8,20 +8,18 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          curl -s -L -A "Mozilla/5.0" -o yk.html -w "%{http_code} %{size_download}\n" "https://www.yallakora.com/match-center?date=12/15/2026" > code.txt
-          curl -s -L -A "Mozilla/5.0" -o yk16.html -w "%{http_code} %{size_download}\n" "https://www.yallakora.com/match-center?date=12/16/2026" >> code.txt
-          python3 -c "import re;t=open('yk.html',errors='ignore').read();t=re.sub(r'(?s)<(script|style|svg).*?</\\1>','',t);open('yk_clean.html','w').write(t)"
-          curl -s -L -o live.json https://cdn.totv.app/catalog/live.json -w "%{http_code}\n" >> code.txt
-          python3 - <<'PY'
-          import json,re
-          L=json.load(open('live.json'))
-          kw=re.compile(r'bein|thama|thman|ssc|shahid|ad sport|alkass|al kass|dubai sport|starz|iraqia|on sport|mbc action|sharjah|abu dhabi|ksa|saudi|tod',re.I)
-          out=[f"{c.get('stream_id')}\t{c.get('category_id')}\t{c.get('name')}" for c in L if kw.search(str(c.get('name','')))]
-          open('sports_names.txt','w').write("\n".join(out))
-          print(len(L),len(out))
-          PY
-          rm live.json
-          cat code.txt; ls -la
+          for pid in 199988 365531 367515 140079 157710 195753; do
+            echo "espn $pid $(curl -s -o /dev/null -w '%{http_code} %{size_download}' https://a.espncdn.com/i/headshots/soccer/players/full/$pid.png)" >> r.txt
+          done
+          for n in "Koen Casteels" "Nacho" "Jindrich Stanek" "Robert Lewandowski"; do
+            q=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$n")
+            echo "tsdb $n $(curl -s -w ' %{http_code}' "https://www.thesportsdb.com/api/v1/json/3/searchplayers.php?p=$q" | head -c 600)" >> r.txt
+            echo >> r.txt
+          done
+          curl -s -o fm.html -w "fotmob %{http_code} %{size_download}\n" "https://images.fotmob.com/image_resources/playerimages/93447.png" >> r.txt
+          curl -s -o sofa.png -w "sofa %{http_code} %{size_download}\n" -A "Mozilla/5.0" "https://api.sofascore.app/api/v1/player/41789/image" >> r.txt
+          curl -s -A "Mozilla/5.0" "https://api.sofascore.com/api/v1/search/players?q=Koen%20Casteels" -w "\nsofasearch %{http_code}\n" | head -c 800 >> r.txt
+          cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe-out

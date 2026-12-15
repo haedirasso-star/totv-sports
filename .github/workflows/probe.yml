@@ -8,17 +8,12 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          for pid in 199988 365531 367515 140079 157710 195753; do
-            echo "espn $pid $(curl -s -o /dev/null -w '%{http_code} %{size_download}' https://a.espncdn.com/i/headshots/soccer/players/full/$pid.png)" >> r.txt
-          done
-          for n in "Koen Casteels" "Nacho" "Jindrich Stanek" "Robert Lewandowski"; do
+          for n in "Koen Casteels" "Jindrich Stanek" "Sultan Tanker" "Robert Lewandowski"; do
             q=$(python3 -c "import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1]))" "$n")
-            echo "tsdb $n $(curl -s -w ' %{http_code}' "https://www.thesportsdb.com/api/v1/json/3/searchplayers.php?p=$q" | head -c 600)" >> r.txt
-            echo >> r.txt
+            echo "tsdb $n $(curl -s -w ' %{http_code}' "https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=$q" | head -c 700)" >> r.txt; echo >> r.txt
+            echo "fm $n $(curl -s -A 'Mozilla/5.0' -w ' %{http_code}' "https://www.fotmob.com/api/search/suggest?hits=3&lang=en&term=$q" | head -c 700)" >> r.txt; echo >> r.txt
+            echo "fm2 $n $(curl -s -A 'Mozilla/5.0' -w ' %{http_code}' "https://apigw.fotmob.com/searchapi/suggest?term=$q&lang=en" | head -c 700)" >> r.txt; echo >> r.txt
           done
-          curl -s -o fm.html -w "fotmob %{http_code} %{size_download}\n" "https://images.fotmob.com/image_resources/playerimages/93447.png" >> r.txt
-          curl -s -o sofa.png -w "sofa %{http_code} %{size_download}\n" -A "Mozilla/5.0" "https://api.sofascore.app/api/v1/player/41789/image" >> r.txt
-          curl -s -A "Mozilla/5.0" "https://api.sofascore.com/api/v1/search/players?q=Koen%20Casteels" -w "\nsofasearch %{http_code}\n" | head -c 800 >> r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

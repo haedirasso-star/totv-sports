@@ -8,15 +8,9 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          sleep 30
-          curl -s -o p.html -w "panel %{http_code} %{size_download}\n" https://panel.totv.app/ > r.txt
-          grep -o "<title>[^<]*" p.html >> r.txt
-          curl -s https://panel.totv.app/health >> r.txt; echo >> r.txt
-          curl -s -X POST -H "Content-Type: application/json" -H "Referer: https://panel.totv.app/" -H "Origin: https://panel.totv.app" \
-            "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=AIzaSyCk0dSmHGQ248b-OQi44Rm2zWrfbpLBkpU" \
-            -d '{"email":"nobody-test@totv.app","password":"wrongpass1","returnSecureToken":true}' | head -c 400 >> r.txt; echo >> r.txt
-          curl -s -X POST -H "Content-Type: application/json" -H "apikey: sb_publishable_-lEvqrjoQgkXJdN4lZExxw_1cycMoEj" -H "Origin: https://panel.totv.app" \
-            https://hlmaksidfqdarwunedqj.supabase.co/functions/v1/push -d '{"action":"agent_panel_me","idToken":"x"}' -w " %{http_code}" | head -c 300 >> r.txt
+          for u in https://totv.app/media/iphone-setup.mp4 https://totv.app/media/iphone-setup.jpg https://totv.app/iphone.html https://totv.app/iphone/; do
+            curl -s -o /dev/null -r 0-1000 -w "$u %{http_code} %{content_type} %{size_download}\n" "$u" >> r.txt; done
+          curl -sI https://totv.app/media/iphone-setup.mp4 >> r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

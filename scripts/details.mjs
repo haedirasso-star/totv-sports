@@ -27,11 +27,69 @@ const write = (rel, obj) => {
 };
 const log = (...a) => console.log('[details]', ...a);
 
+// ── ★ صور اللاعبين على خادمنا: webp صغيرة (160px ≈ 4KB) بكاش طويل ⇐ سريعة ودائمة ─────
+//  المصدر: ESPN ثم TheSportsDB (مجاني) لمن لا صورة له. حالة كل لاعب في st.ph:
+//  1 = الصورة جاهزة على cdn/p/<pid>.webp · {no, at} = لا صورة (نعيد المحاولة بعد 10 أيام)
+let sharp = null;
+try { sharp = (await import('sharp')).default; } catch { /* بدونها: لا صور */ }
+const PH_MAX = Number(process.env.PHOTOS_MAX || 300);              // محاولات صور جديدة في التشغيل الواحد
+let phNew = 0, phTried = 0;
+async function getBuf(u) {
+  try {
+    const r = await fetch(u, { signal: AbortSignal.timeout(12000), headers: { 'user-agent': 'Mozilla/5.0' } });
+    if (!r.ok) return null;
+    const b = Buffer.from(await r.arrayBuffer());
+    return b.length > 1500 ? b : null;                               // صورة فارغة/بديلة
+  } catch { return null; }
+}
+async function sportsDbPhoto(name) {
+  try {
+    const r = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchplayers.php?p=${encodeURIComponent(name)}`,
+      { signal: AbortSignal.timeout(10000) });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const p = (j?.player || []).find((x) => /soccer/i.test(x.strSport || '')) || null;
+    return p?.strCutout || p?.strRender || p?.strThumb || null;
+  } catch { return null; }
+}
+async function ensurePhoto(pid, name) {
+  if (!sharp || !pid) return false;
+  const k = String(pid), cur = st.ph[k];
+  if (cur === 1) { if (fs.existsSync(`${DATA}/p/${k}.webp`)) return true; delete st.ph[k]; }
+  else if (cur && NOW - cur.at < 10 * 864e5) return false;
+  if (phTried >= PH_MAX) return false;
+  phTried++;
+  let buf = await getBuf(`https://a.espncdn.com/i/headshots/soccer/players/full/${k}.png`);
+  if (!buf && name) { const u = await sportsDbPhoto(name); if (u) buf = await getBuf(u); }
+  if (!buf) { st.ph[k] = { no: 1, at: NOW }; return false; }
+  try {
+    // مربع 160×160 يركّز على الوجه (أعلى الصورة)
+    const img = await sharp(buf).resize(160, 160, { fit: 'cover', position: 'top' }).webp({ quality: 74 }).toBuffer();
+    for (const root of [DATA, OUT]) {
+      fs.mkdirSync(`${root}/p`, { recursive: true });
+      fs.writeFileSync(`${root}/p/${k}.webp`, img);
+    }
+    st.ph[k] = 1; phNew++;
+    return true;
+  } catch { st.ph[k] = { no: 1, at: NOW }; return false; }
+}
+/** يضع ph:1 لكل لاعب صورته جاهزة على خادمنا */
+async function withPhotos(out) {
+  const lists = [];
+  for (const side of ['h', 'a']) {
+    const t = out?.lu?.[side];
+    if (t) lists.push(t.xi || [], t.subs || []);
+    if (out?.inj?.[side]) lists.push(out.inj[side]);
+  }
+  for (const l of lists) for (const p of l) if (await ensurePhoto(p.pid, p.n)) p.ph = 1;
+}
+
 const cfg = readJson('config.json', {});
 const feed = readJson(`${DATA}/matches.json`, null);
 if (!feed?.matches) { log('لا مباريات — تخطٍّ'); process.exit(0); }
 const st = readJson(`${DATA}/details_state.json`, { m: {}, s: {} });
 st.p ||= {};
+st.ph ||= {};
 if (st.v !== 2) { st.m = {}; st.v = 2; }        // تغيّر الصيغة ⇐ إعادة جلب كل المباريات القريبة
 const DICT = { ...readJson('names/ar.json', {}), ...readJson(`${DATA}/names/ar.json`, {}) };
 const teamsAr = readJson(`${DATA}/state.json`, {})?.teamsAr || {};
@@ -248,11 +306,25 @@ for (const m of queue) {
       const h = pr[String(homeId)], a = pr[String(m.a.id - 10000000)];
       if (h || a) out.lu = { pred: true, ...(h ? { h } : {}), ...(a ? { a } : {}) };
     }
+    await withPhotos(out);
     write(`m/${m.id}.json`, out);
     st.m[m.id] = { at: NOW, final: DONE.has(m.st) || undefined };
     okM++;
   } catch (e) { log('خطأ', m.id, e.message); }
 }
+
+// ★ صور ناقصة في ملفات مباريات سابقة ⇐ نكملها بلا طلب ESPN (كل تشغيل حتى تكتمل)
+let phFixed = 0;
+for (const m of pick) {
+  if (phTried >= PH_MAX) break;
+  const f = `${DATA}/m/${m.id}.json`;
+  const j = readJson(f, null);
+  if (!j?.lu && !j?.inj) continue;
+  const before = JSON.stringify(j);
+  await withPhotos(j);
+  if (JSON.stringify(j) !== before) { write(`m/${m.id}.json`, j); phFixed++; }
+}
+if (phFixed) log(`أُكملت الصور في ${phFixed} مباراة`);
 
 // الترتيب: الدوريات التي لها مباريات في النافذة + كل الدوريات مرة كل 12 ساعة
 let okS = 0;
@@ -273,4 +345,4 @@ for (const id of Object.keys(st.m)) if (NOW - st.m[id].at > 4 * 864e5) { delete 
 fs.mkdirSync(DATA, { recursive: true });
 fs.writeFileSync(`${DATA}/details_state.json`, JSON.stringify(st));
 if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `details=${okM + okS}\n`);
-log(`مباريات ${okM}/${queue.length} · ترتيب ${okS} · طلبات ${used}`);
+log(`مباريات ${okM}/${queue.length} · ترتيب ${okS} · طلبات ${used} · صور جديدة ${phNew}/${phTried} · المخزن ${Object.values(st.ph).filter((v) => v === 1).length}`);

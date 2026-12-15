@@ -126,6 +126,16 @@ function convSummary(m, s, homeId) {
 
   // المواجهات السابقة
   const h2h = [];
+  // ESPN: «seasonseries» (قبل المباراة) أو «headToHeadGames»
+  for (const ser of s?.seasonseries || []) {
+    for (const e of ser.events || []) {
+      if (h2h.some((x) => x.id === e.id)) continue;
+      const H = e.competitors?.find((c) => c.homeAway === 'home'), A = e.competitors?.find((c) => c.homeAway === 'away');
+      if (!H || !A) continue;
+      h2h.push({ id: e.id, ts: Math.floor(Date.parse(e.date) / 1000) || 0, comp: e.competitionName || '',
+        hId: H.team?.id, aId: A.team?.id, gh: num(H.score), ga: num(A.score) });
+    }
+  }
   for (const g of s?.headToHeadGames || []) {
     for (const e of g.events || []) {
       if (h2h.some((x) => x.id === e.id)) continue;
@@ -137,12 +147,18 @@ function convSummary(m, s, homeId) {
 
   // آخر النتائج (الفورمة)
   const form = {};
-  for (const t of s?.boxscore?.form || []) {
+  for (const t of formOf(s)) {
     const side = sideOf(t.team?.id);
     form[side] = (t.events || []).slice(0, 5).map((e) => ({ r: e.gameResult || '', vs: e.opponent?.displayName || '', s: e.score || '', ts: Math.floor(Date.parse(e.gameDate) / 1000) || 0 }));
   }
   if (form.h || form.a) out.form = form;
   return out;
+}
+
+/// آخر النتائج: «lastFiveGames» (الحالي) أو «boxscore.form» — الأحدث أولاً
+function formOf(s) {
+  const l = s?.lastFiveGames?.length ? s.lastFiveGames : (s?.boxscore?.form || []);
+  return l.map((t) => ({ ...t, events: [...(t.events || [])].sort((a, b) => (Date.parse(b.gameDate) || 0) - (Date.parse(a.gameDate) || 0)) }));
 }
 
 function rosterOf(r) {
@@ -159,7 +175,7 @@ function rosterOf(r) {
 // ── التشكيلة المتوقعة: تشكيلة آخر مباراة لكل فريق (من الفورمة) ────────────
 async function predicted(s, slug) {
   const res = {};
-  for (const t of s?.boxscore?.form || []) {
+  for (const t of formOf(s)) {
     const tid = String(t.team?.id || '');
     const last = (t.events || [])[0];
     if (!tid || !last?.id) continue;

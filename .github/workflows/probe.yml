@@ -8,9 +8,8 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          for u in https://totv.app/media/iphone-setup.mp4 https://totv.app/media/iphone-setup.jpg https://totv.app/iphone.html https://totv.app/iphone/; do
-            curl -s -o /dev/null -r 0-1000 -w "$u %{http_code} %{content_type} %{size_download}\n" "$u" >> r.txt; done
-          curl -sI https://totv.app/media/iphone-setup.mp4 >> r.txt
+          curl -s "https://panel.totv.app/?x=$RANDOM" | grep -o "IOS_GUIDE = [^;]*" >> r.txt
+          curl -s -X POST -H "Content-Type: application/json" -H "apikey: sb_publishable_-lEvqrjoQgkXJdN4lZExxw_1cycMoEj" https://hlmaksidfqdarwunedqj.supabase.co/functions/v1/push -d '{"action":"web_order"}' >> r.txt; echo >> r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

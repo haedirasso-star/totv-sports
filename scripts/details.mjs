@@ -344,5 +344,5 @@ for (const id of Object.keys(st.p)) if (NOW - st.p[id].at > 14 * 864e5) delete s
 for (const id of Object.keys(st.m)) if (NOW - st.m[id].at > 4 * 864e5) { delete st.m[id]; fs.rmSync(`${DATA}/m/${id}.json`, { force: true }); }
 fs.mkdirSync(DATA, { recursive: true });
 fs.writeFileSync(`${DATA}/details_state.json`, JSON.stringify(st));
-if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `details=${okM + okS}\n`);
+if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `details=${okM + okS + phNew + phFixed}\n`);
 log(`مباريات ${okM}/${queue.length} · ترتيب ${okS} · طلبات ${used} · صور جديدة ${phNew}/${phTried} · المخزن ${Object.values(st.ph).filter((v) => v === 1).length}`);

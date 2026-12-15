@@ -8,10 +8,20 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          curl -s -L -A "Mozilla/5.0" -o doc.html -w "%{http_code} %{size_download}\n" https://maxtv-panel.com/iptv/api/ > code.txt; cat code.txt
-          python3 -c "import re,html;t=open('doc.html',errors='ignore').read();t=re.sub(r'(?s)<(script|style).*?</\\1>','',t);t=re.sub(r'<[^>]+>','\\n',t);t=html.unescape(t);t=re.sub(r'\\n\\s*\\n+','\\n',t);open('doc.txt','w').write(t)"
-          head -c 400 doc.txt
-          ls -la
+          curl -s -L -A "Mozilla/5.0" -o yk.html -w "%{http_code} %{size_download}\n" "https://www.yallakora.com/match-center?date=12/15/2026" > code.txt
+          curl -s -L -A "Mozilla/5.0" -o yk16.html -w "%{http_code} %{size_download}\n" "https://www.yallakora.com/match-center?date=12/16/2026" >> code.txt
+          python3 -c "import re;t=open('yk.html',errors='ignore').read();t=re.sub(r'(?s)<(script|style|svg).*?</\\1>','',t);open('yk_clean.html','w').write(t)"
+          curl -s -L -o live.json https://cdn.totv.app/catalog/live.json -w "%{http_code}\n" >> code.txt
+          python3 - <<'PY'
+          import json,re
+          L=json.load(open('live.json'))
+          kw=re.compile(r'bein|thama|thman|ssc|shahid|ad sport|alkass|al kass|dubai sport|starz|iraqia|on sport|mbc action|sharjah|abu dhabi|ksa|saudi|tod',re.I)
+          out=[f"{c.get('stream_id')}\t{c.get('category_id')}\t{c.get('name')}" for c in L if kw.search(str(c.get('name','')))]
+          open('sports_names.txt','w').write("\n".join(out))
+          print(len(L),len(out))
+          PY
+          rm live.json
+          cat code.txt; ls -la
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" probe-out

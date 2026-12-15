@@ -91,6 +91,37 @@ async function fetchYK(days, log) {
   return all;
 }
 
+// ── كووورة (مصدر ثانٍ): قائمة مباريات اليوم داخل __NEXT_DATA__ ─────────────
+//  كل مباراة: startDate (UTC) · teamA/teamB.name (عربي) · tvChannels (قد تكون فارغة)
+const KOOORA = 'https://www.kooora.com/%D9%83%D8%B1%D8%A9-%D9%82%D8%AF%D9%85/%D9%85%D8%A8%D8%A7%D8%B1%D9%8A%D8%A7%D8%AA-%D8%A7%D9%84%D9%8A%D9%88%D9%85';
+const chName = (c) => typeof c === 'string' ? c : (c?.name || c?.title || c?.label || c?.channel?.name || '');
+export function parseKooora(html) {
+  const m = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+  if (!m) return [];
+  let d; try { d = JSON.parse(m[1]); } catch { return []; }
+  const out = [];
+  const walk = (o) => {
+    if (Array.isArray(o)) { for (const v of o) walk(v); return; }
+    if (!o || typeof o !== 'object') return;
+    if (Array.isArray(o.tvChannels) && o.teamA?.name && o.teamB?.name && o.startDate) {
+      const ch = o.tvChannels.map(chName).map((x) => String(x).trim()).filter(Boolean);
+      if (ch.length) out.push({ lg: o.competition?.name || '', lgId: lgOf(o.competition?.name || ''),
+        a: o.teamA.name, b: o.teamB.name, ts: Math.floor(Date.parse(o.startDate) / 1000), ch: ch.join(' / '), all: ch, src: 'kooora' });
+      return;
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(d);
+  return out;
+}
+async function fetchKooora(log) {
+  try {
+    const r = await fetch(KOOORA, { headers: { 'user-agent': UA, 'accept-language': 'ar' }, signal: AbortSignal.timeout(20000) });
+    if (!r.ok) { log(`kooora ${r.status}`); return []; }
+    return parseKooora(await r.text());
+  } catch (e) { log(`kooora ${e.message}`); return []; }
+}
+
 // ── اسم القناة ⇐ قنوات سيرفرنا ─────────────────────────────────────
 const Q_ORDER = (n) => /\bhd\b|ᴴᴰ|fhd/i.test(n) ? 0 : /hevc|hdr/i.test(n) ? 1 : /4k|uhd/i.test(n) ? 2 : /\bsd\b/i.test(n) ? 4 : 3;
 const NUM = (s) => (String(s).match(/(\d+)/) || [])[1] || '';
@@ -163,8 +194,12 @@ export async function broadcasts(matches, { live, now, state, log = console.log 
     else yk = state.yk.list || [];
   }
   log(`[bc] يلا كورة: ${yk.length} مباراة، ${yk.filter((x) => x.ch).length} بقناة`);
-  for (const m of matches) {
-    const cand = yk.filter((x) => x.ch && Math.abs(x.ts - m.ts) <= 20 * 60);
+  // كووورة: يكمّل ما ليس في يلا كورة، ويعطي رقم القناة حين يكتب يلا كورة الشبكة فقط («Shahid»)
+  let ko = state.ko?.list;
+  if (!ko || now - (state.ko.at || 0) > 20 * 60e3) { ko = await fetchKooora(log); state.ko = { at: now, list: ko }; }
+  log(`[bc] كووورة: ${ko.length} مباراة بقناة`);
+  const bestOf = (list, m) => {
+    const cand = list.filter((x) => x.ch && Math.abs(x.ts - m.ts) <= 20 * 60);
     let best = null, bestS = 0;
     for (const x of cand) {
       const sh = Math.max(sim(x.a, m.h.ar), sim(x.a, m.h.n)), sa = Math.max(sim(x.b, m.a.ar), sim(x.b, m.a.n));
@@ -175,9 +210,24 @@ export async function broadcasts(matches, { live, now, state, log = console.log 
     }
     // تأكيد: فريق واحد على الأقل مطابق بوضوح، أو البطولة نفسها ومرشّح وحيد في ذلك الوقت
     const sameLg = best && best.lgId === m.lg && cand.filter((x) => x.lgId === m.lg).length === 1;
-    if (!best || (bestS < 1.2 && !sameLg)) continue;
-    const ch = serverChannels(best.ch, live);
-    res.set(m.id, { bc: best.ch, sid: ch.map((c) => Number(c.stream_id)), ch: ch.map((c) => String(c.name)) });
+    return (!best || (bestS < 1.2 && !sameLg)) ? null : best;
+  };
+  const numbered = (t) => /\d/.test(t || '');
+  for (const m of matches) {
+    const y = bestOf(yk, m), k = bestOf(ko, m);
+    let bc = y?.ch || '';
+    // رقم القناة من كووورة إن كتب يلا كورة الشبكة بلا رقم
+    if (k) {
+      const kNum = (k.all || [k.ch]).find(numbered);
+      if (!bc) bc = kNum || k.ch;
+      else if (!numbered(bc) && kNum && rulesFor(kNum).length) {
+        const same = serverChannels(kNum, live).some((c) => serverChannels(bc, live).some((d) => d.stream_id === c.stream_id));
+        if (same || /shahid|شاهد/i.test(bc)) bc = kNum;
+      }
+    }
+    if (!bc) continue;
+    const ch = serverChannels(bc, live);
+    res.set(m.id, { bc, sid: ch.map((c) => Number(c.stream_id)), ch: ch.map((c) => String(c.name)) });
   }
   log(`[bc] قناة ناقلة مؤكدة لـ ${res.size} مباراة (منها ${[...res.values()].filter((v) => v.sid.length).length} موجودة في سيرفرنا)`);
   return res;

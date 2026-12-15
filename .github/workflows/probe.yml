@@ -8,7 +8,7 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          for pid in 140079 199988 157710; do curl -s -o /dev/null -D - "https://cdn.totv.app/p/$pid.webp" | grep -iE "^HTTP|content-type|content-length|cache-control|cf-cache" >> r.txt; echo "---" >> r.txt; done
+          curl -s -o missing.json "https://cdn.totv.app/names/missing.json?x=$RANDOM"; head -c 300 missing.json > r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

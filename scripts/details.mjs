@@ -32,6 +32,7 @@ const feed = readJson(`${DATA}/matches.json`, null);
 if (!feed?.matches) { log('لا مباريات — تخطٍّ'); process.exit(0); }
 const st = readJson(`${DATA}/details_state.json`, { m: {}, s: {} });
 st.p ||= {};
+if (st.v !== 2) { st.m = {}; st.v = 2; }        // تغيّر الصيغة ⇐ إعادة جلب كل المباريات القريبة
 const DICT = { ...readJson('names/ar.json', {}), ...readJson(`${DATA}/names/ar.json`, {}) };
 const teamsAr = readJson(`${DATA}/state.json`, {})?.teamsAr || {};
 const ar = (n) => DICT[n] || (/[؀-ۿ]/.test(teamsAr[n] || '') ? teamsAr[n] : '') || '';
@@ -229,6 +230,7 @@ const due = (m) => {
   if (m.ts - nowS < 3600 && NOW - s.at > 20 * 60e3) return 2;      // قبل الانطلاق بساعة: التشكيلة الرسمية
   return 99;
 };
+log(`في الجدول ${feed.matches.length} · ضمن النافذة ${pick.length}`);
 const queue = pick.map((m) => [due(m), m]).filter(([d]) => d < 99).sort((a, b) => a[0] - b[0] || a[1].ts - b[1].ts).map(([, m]) => m);
 
 let okM = 0;

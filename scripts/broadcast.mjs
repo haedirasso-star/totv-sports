@@ -157,9 +157,9 @@ export async function broadcasts(matches, { live, now, state, log = console.log 
   if (!live?.length) { log('[bc] لا توجد قائمة قنوات السيرفر'); return res; }
   // كل 20 دقيقة فقط (يلا كورة لا يتغير بسرعة) — وإلا من الذاكرة
   let yk = state.yk.list;
-  if (!yk || now - (state.yk.at || 0) > 20 * 60e3) {
-    yk = await fetchYK([now - 864e5 / 4, now + 864e5, now + 2 * 864e5], log);
-    if (yk.length) state.yk = { at: now, list: yk };
+  if (!yk || state.yk.v !== 2 || now - (state.yk.at || 0) > 20 * 60e3) {
+    yk = await fetchYK([now - 864e5, now, now + 864e5, now + 2 * 864e5], log);   // أمس (بتوقيت القاهرة) واليوم والغد وبعده
+    if (yk.length) state.yk = { v: 2, at: now, list: yk };
     else yk = state.yk.list || [];
   }
   log(`[bc] يلا كورة: ${yk.length} مباراة، ${yk.filter((x) => x.ch).length} بقناة`);

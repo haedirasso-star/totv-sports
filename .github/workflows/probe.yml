@@ -8,7 +8,10 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          for u in https://totv.app/downloads/TOTV-Plus-Windows-Setup.exe https://totv.app/downloads/TOTV-Plus-Windows-Portable.zip; do curl -sI "$u" | grep -iE "^HTTP|content-length|content-type" | tr '\r\n' '  ' >> r.txt; echo " $u" >> r.txt; done
+          curl -s "https://cdn.totv.app/matches.json?x=$RANDOM" > matches.json
+          ID=$(jq -r '[.matches[]|select(.st!="NS")][0].id // .matches[0].id' matches.json); LG=$(jq -r '.matches[0].lg' matches.json)
+          curl -s "https://cdn.totv.app/m/$ID.json" > m.json; curl -s "https://cdn.totv.app/standings/$LG.json" > st.json
+          echo "id=$ID lg=$LG" >> r.txt; ls -la *.json >> r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

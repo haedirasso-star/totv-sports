@@ -8,8 +8,7 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          curl -s "https://panel.totv.app/?x=$RANDOM" | grep -o "IOS_GUIDE = [^;]*" >> r.txt
-          curl -s -X POST -H "Content-Type: application/json" -H "apikey: sb_publishable_-lEvqrjoQgkXJdN4lZExxw_1cycMoEj" https://hlmaksidfqdarwunedqj.supabase.co/functions/v1/push -d '{"action":"web_order"}' >> r.txt; echo >> r.txt
+          for u in https://totv.app/downloads/TOTV-Plus-Windows-Setup.exe https://totv.app/downloads/TOTV-Plus-Windows-Portable.zip; do curl -sI "$u" | grep -iE "^HTTP|content-length|content-type" | tr '\r\n' '  ' >> r.txt; echo " $u" >> r.txt; done
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

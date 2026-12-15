@@ -42,9 +42,24 @@ async function getBuf(u) {
     return b.length > 1500 ? b : null;                               // صورة فارغة/بديلة
   } catch { return null; }
 }
+const tnorm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(al|fc|sc|cf|club)\b|[^a-z0-9]+/g, '');
+/** FotMob (الأشمل): البحث بالاسم ⇐ رقم اللاعب ⇐ صورته — نفضّل من فريقه نفس فريق المباراة */
+async function fotmobPhoto(name, team) {
+  try {
+    const r = await fetch(`https://apigw.fotmob.com/searchapi/suggest?term=${encodeURIComponent(name)}&lang=en`,
+      { signal: AbortSignal.timeout(10000), headers: { 'user-agent': 'Mozilla/5.0' } });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const opts = (j?.squadMemberSuggest || []).flatMap((x) => x.options || []).filter((o) => o?.payload?.id && !o.payload.isCoach);
+    if (!opts.length) return null;
+    const t = tnorm(team);
+    const o = (t && opts.find((x) => { const n = tnorm(x.payload.teamName); return n && (n.includes(t) || t.includes(n)); })) || opts[0];
+    return `https://images.fotmob.com/image_resources/playerimages/${o.payload.id}.png`;
+  } catch { return null; }
+}
 async function sportsDbPhoto(name) {
   try {
-    const r = await fetch(`https://www.thesportsdb.com/api/v1/json/3/searchplayers.php?p=${encodeURIComponent(name)}`,
+    const r = await fetch(`https://www.thesportsdb.com/api/v1/json/123/searchplayers.php?p=${encodeURIComponent(name)}`,
       { signal: AbortSignal.timeout(10000) });
     if (!r.ok) return null;
     const j = await r.json();
@@ -52,14 +67,16 @@ async function sportsDbPhoto(name) {
     return p?.strCutout || p?.strRender || p?.strThumb || null;
   } catch { return null; }
 }
-async function ensurePhoto(pid, name) {
+async function ensurePhoto(pid, name, team) {
   if (!sharp || !pid) return false;
   const k = String(pid), cur = st.ph[k];
   if (cur === 1) { if (fs.existsSync(`${DATA}/p/${k}.webp`)) return true; delete st.ph[k]; }
   else if (cur && NOW - cur.at < 10 * 864e5) return false;
   if (phTried >= PH_MAX) return false;
   phTried++;
-  let buf = await getBuf(`https://a.espncdn.com/i/headshots/soccer/players/full/${k}.png`);
+  let buf = null;
+  if (name) { const u = await fotmobPhoto(name, team); if (u) buf = await getBuf(u); }
+  if (!buf) buf = await getBuf(`https://a.espncdn.com/i/headshots/soccer/players/full/${k}.png`);
   if (!buf && name) { const u = await sportsDbPhoto(name); if (u) buf = await getBuf(u); }
   if (!buf) { st.ph[k] = { no: 1, at: NOW }; return false; }
   try {
@@ -74,14 +91,14 @@ async function ensurePhoto(pid, name) {
   } catch { st.ph[k] = { no: 1, at: NOW }; return false; }
 }
 /** يضع ph:1 لكل لاعب صورته جاهزة على خادمنا */
-async function withPhotos(out) {
+async function withPhotos(out, teams = {}) {
   const lists = [];
   for (const side of ['h', 'a']) {
     const t = out?.lu?.[side];
-    if (t) lists.push(t.xi || [], t.subs || []);
-    if (out?.inj?.[side]) lists.push(out.inj[side]);
+    if (t) lists.push([t.xi || [], teams[side]], [t.subs || [], teams[side]]);
+    if (out?.inj?.[side]) lists.push([out.inj[side], teams[side]]);
   }
-  for (const l of lists) for (const p of l) if (await ensurePhoto(p.pid, p.n)) p.ph = 1;
+  for (const [l, team] of lists) for (const p of l) if (await ensurePhoto(p.pid, p.n, team)) p.ph = 1;
 }
 
 const cfg = readJson('config.json', {});
@@ -90,6 +107,7 @@ if (!feed?.matches) { log('لا مباريات — تخطٍّ'); process.exit(0)
 const st = readJson(`${DATA}/details_state.json`, { m: {}, s: {} });
 st.p ||= {};
 st.ph ||= {};
+if (st.phv !== 2) { for (const k of Object.keys(st.ph)) if (st.ph[k] !== 1) delete st.ph[k]; st.phv = 2; }
 if (st.v !== 2) { st.m = {}; st.v = 2; }        // تغيّر الصيغة ⇐ إعادة جلب كل المباريات القريبة
 const DICT = { ...readJson('names/ar.json', {}), ...readJson(`${DATA}/names/ar.json`, {}) };
 const teamsAr = readJson(`${DATA}/state.json`, {})?.teamsAr || {};
@@ -306,7 +324,7 @@ for (const m of queue) {
       const h = pr[String(homeId)], a = pr[String(m.a.id - 10000000)];
       if (h || a) out.lu = { pred: true, ...(h ? { h } : {}), ...(a ? { a } : {}) };
     }
-    await withPhotos(out);
+    await withPhotos(out, { h: m.h.n, a: m.a.n });
     write(`m/${m.id}.json`, out);
     st.m[m.id] = { at: NOW, final: DONE.has(m.st) || undefined };
     okM++;
@@ -321,7 +339,7 @@ for (const m of pick) {
   const j = readJson(f, null);
   if (!j?.lu && !j?.inj) continue;
   const before = JSON.stringify(j);
-  await withPhotos(j);
+  await withPhotos(j, { h: m.h.n, a: m.a.n });
   if (JSON.stringify(j) !== before) { write(`m/${m.id}.json`, j); phFixed++; }
 }
 if (phFixed) log(`أُكملت الصور في ${phFixed} مباراة`);

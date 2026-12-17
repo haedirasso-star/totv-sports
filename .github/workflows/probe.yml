@@ -8,9 +8,8 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          for u in "http://rfedswertas9900.site:2052/player_api.php?username=x&password=y" "http://rfedswertas9900.site:2052/" "http://rfedswertas9900.site/player_api.php"; do
-            echo "== $u" >> r.txt; curl -s -m 20 -o body.txt -w "%{http_code} %{size_download} %{time_total}s %{remote_ip}\n" "$u" >> r.txt 2>&1 || echo "curl failed $?" >> r.txt; head -c 300 body.txt | tr -d '\000' >> r.txt; echo >> r.txt; done
-          dig +short rfedswertas9900.site >> r.txt
+          curl -s -m 20 "http://rfedswertas9900.site:2052/player_api.php?username=x&password=y" -A "IPTVSmartersPlayer" > body.txt; grep -oE "<title>[^<]*|cf-error-code[^<]*<[^>]*>[^<]*|Ray ID: <strong[^>]*>[^<]*|What happened\?</h2>[^<]*<p>[^<]*|error code: [0-9]+|<h1[^>]*>[^<]*<[^>]*>[^<]*" body.txt | head -10 >> r.txt
+          sed -e 's/<[^>]*>/ /g' body.txt | tr -s ' \n' ' ' | head -c 1200 >> r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

@@ -8,8 +8,14 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          for h in http://vivaanmoj210.site:2052 http://rfedswertas9900.site:2052; do echo "== $h" >> r.txt; curl -s -m 20 -A "IPTVSmartersPlayer" -o body.txt -w "%{http_code} %{size_download}\n" "$h/player_api.php?username=x&password=y" >> r.txt; head -c 200 body.txt | tr -d '\000' | sed -e 's/<[^>]*>/ /g' >> r.txt; echo >> r.txt; done
-          curl -s "https://cdn.totv.app/config.json?x=$RANDOM" | jq -c '{at, rc: .remote_config | {server_host, updated_at}}' >> r.txt
+          for KEY in AIzaSyCk0dSmHGQ248b-OQi44Rm2zWrfbpLBkpU AIzaSyA42YxdB6R67Odyj56WE7a0BkkaPdjHKyw AIzaSyBR9NjEZHm9RhngSfYNMmphaH_gDLTApTY; do
+            R=$(curl -s -X POST "https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=$KEY" -H "Content-Type: application/json" -d '{"returnSecureToken":true}')
+            TOK=$(echo "$R" | jq -r '.idToken // empty'); echo "key ${KEY:0:10} -> ${#TOK} $(echo "$R" | jq -c '.error.message // empty')" >> r.txt
+            [ -n "$TOK" ] && break
+          done
+          echo "aud=$(echo $TOK | cut -d. -f2 | tr '_-' '/+' | base64 -d 2>/dev/null | grep -o '"aud":"[^"]*"')" >> r.txt
+          for h in https://go.totv.app https://tv.totv.app; do echo "== lease $h" >> r.txt; curl -s -m 25 -w " [%{http_code} %{time_total}s]" -X POST "$h/lease" -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" -d '{"did":"probe","dev":"android"}' | head -c 600 >> r.txt; echo >> r.txt; done
+          echo "== noauth" >> r.txt; curl -s -m 15 -w " [%{http_code}]" -X POST https://go.totv.app/lease -d '{}' | head -c 300 >> r.txt; echo >> r.txt
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

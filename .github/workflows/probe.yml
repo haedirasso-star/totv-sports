@@ -8,10 +8,8 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          curl -s "https://cdn.totv.app/matches.json?x=$RANDOM" > matches.json
-          ID=$(jq -r '[.matches[]|select(.st!="NS")][0].id // .matches[0].id' matches.json); LG=$(jq -r '.matches[0].lg' matches.json)
-          curl -s "https://cdn.totv.app/m/$ID.json" > m.json; curl -s "https://cdn.totv.app/standings/$LG.json" > st.json
-          echo "id=$ID lg=$LG" >> r.txt; ls -la *.json >> r.txt
+          for u in https://go.totv.app/health https://tv.totv.app/health https://totv-brain.haedirasso.workers.dev/health "https://go.totv.app/player_api.php?username=x&password=y" https://cdn.totv.app/config.json https://cdn.totv.app/catalog/xt/live.json; do
+            echo "== $u" >> r.txt; curl -s -m 20 -o body.txt -w "%{http_code} %{size_download} %{time_total}s\n" "$u" >> r.txt; head -c 300 body.txt | tr -d '\000' >> r.txt; echo >> r.txt; done
           cat r.txt
       - run: |
           cd out; git init -q; git checkout -q -b probe-out; git add .; git -c user.name=ci -c user.email=ci@x commit -qm p

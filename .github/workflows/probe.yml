@@ -8,7 +8,7 @@ jobs:
     steps:
       - run: |
           mkdir out; cd out
-          curl -s "https://cdn.totv.app/config.json?x=$RANDOM" > c.json; jq -c 'keys' c.json >> r.txt; grep -o '"[a-z_]*engine[a-z_]*":[^,}]*' c.json >> r.txt; jq -c '.remote_config|keys' c.json >> r.txt; rm c.json
+          curl -s "https://cdn.totv.app/config.json?x=$RANDOM" > c.json; jq -c 'keys' c.json >> r.txt; jq -c '.remote_control, .settings, .version' c.json | head -c 1500 >> r.txt; echo >> r.txt; jq -c '.remote_config|keys' c.json >> r.txt; rm c.json
           echo "== noauth" >> r.txt
           cat r.txt
       - run: |

@@ -1,0 +1,7 @@
+["at","daily_message","notification","payment_numbers","remote_config","remote_control","settings","v","version"]
+{"lock_msg":"تم إيقاف التطبيق حالياً لمده 5 ساعات فقط ","guest_only":false,"maint_msg":"نحن في صيانة قصيرة","player_engine":"pro","maintenance":false,"updated_by":"haedirasso@gmail.com","updated_at":"2026-12-17T19:50:27.422Z","locked":false}
+{"buy_url":"https://totv.app/","tmdb_key":"","updated_by":"haedirasso@gmail.com","updated_at":"2026-10-31T06:09:09.630Z","tg_bot":"5902809892:AAFm-HAJpU5-bJVpfPcEpow6UUkGopHvIQI","tg_chat":"5154917874"}
+{"force_update":true,"updated_by":"haedirasso@gmail.com","min_version":100,"update_msg":"يتوفر إصدار جديد من TOTV+ — حمّله الآن من الموقع وثبّته فوق القديم (اشتراكك وحسابك يبقيان كما هما)","soft_update":true,"store_url":"https://totv.app","update_url":"https://totv.app","updated_at":"2026-10-25T17:45:39.432Z","release_notes":"","current_version":"16"}
+
+["ads_feed","buy_url","cdn_base","default_server_host","proxy_url","reels_feed","server_host","sports_feed","super_key","telegram","updated_at","updated_by","whatsapp"]
+== noauth
